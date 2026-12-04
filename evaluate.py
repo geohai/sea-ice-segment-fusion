@@ -108,12 +108,46 @@ def summarize_f1(values):
     )
 
 
+def reference_f1_from_scenes(scored, count):
+    """Pires de Lima-style aggregation: support-weight scene and class F1."""
+
+    def support_average(values, supports):
+        values = np.asarray(values, dtype=float)
+        supports = np.asarray(supports, dtype=float)
+        valid = np.isfinite(values) & (supports > 0)
+        if not valid.any():
+            return float("nan")
+        return float(np.dot(values[valid], supports[valid]) / supports[valid].sum())
+
+    scene_support = [r["support"].sum() for _, _, r in scored]
+    result = {
+        "weighted_f1": support_average(
+            [r["weighted_f1"] for _, _, r in scored], scene_support
+        )
+    }
+    class_scores = []
+    for k in range(count):
+        class_scores.append(
+            support_average(
+                [r["per_class_f1"][k] for _, _, r in scored],
+                [r["support"][k] for _, _, r in scored],
+            )
+        )
+        result[f"f1_class_{k}"] = class_scores[-1]
+    present_scores = np.asarray(class_scores, dtype=float)
+    present_scores = present_scores[np.isfinite(present_scores)]
+    result["macro_f1"] = (
+        float(present_scores.mean()) if len(present_scores) else float("nan")
+    )
+    return result
+
+
 def write_f1_statistics(scenes, pooled_cm, average_dir, class_names=None):
     """Write scene-level and pooled F1 summaries without needing raster dependencies.
 
     scenes: sequence of (fold, scene, confusion_matrix) records.
     Outputs: metrics_average.txt, scene_f1.csv, scene_weighted_f1.csv,
-    and f1_summary.csv. Scene-level averages give every scene equal weight.
+    and f1_summary.csv. Primary results use scene/class pixel support.
     """
     average_dir = Path(average_dir)
     average_dir.mkdir(parents=True, exist_ok=True)
@@ -128,6 +162,7 @@ def write_f1_statistics(scenes, pooled_cm, average_dir, class_names=None):
     }
     for k in range(count):
         metric_values[f"f1_class_{k}"] = [r["per_class_f1"][k] for _, _, r in scored]
+    reference_values = reference_f1_from_scenes(scored, count)
     pooled = f1_metrics_from_cm(pooled_cm)
     pooled_values = {
         "weighted_f1": pooled["weighted_f1"],
@@ -170,6 +205,7 @@ def write_f1_statistics(scenes, pooled_cm, average_dir, class_names=None):
                 "scene_sd",
                 "pooled_f1",
                 "pooled_support",
+                "reference_f1",
             ]
         )
         for key, values in metric_values.items():
@@ -186,12 +222,27 @@ def write_f1_statistics(scenes, pooled_cm, average_dir, class_names=None):
                     int(pooled["support"][k])
                     if k is not None
                     else int(pooled["support"].sum()),
+                    f"{reference_values[key]:.12f}"
+                    if np.isfinite(reference_values[key])
+                    else "",
                 ]
             )
 
     with (average_dir / "metrics_average.txt").open("w") as out:
         _, weighted_mean, weighted_sd = summarize_f1(metric_values["weighted_f1"])
         _, macro_mean, macro_sd = summarize_f1(metric_values["macro_f1"])
+        out.write(
+            f"Reference support-weighted weighted F1: {reference_values['weighted_f1']:.6f}\n"
+        )
+        out.write(
+            f"Reference class-support-aggregated macro F1: {reference_values['macro_f1']:.6f}\n"
+        )
+        out.write(
+            "Reference class-wise F1 (weighted by each class's scene supports):\n"
+        )
+        for k in range(count):
+            out.write(f"  {names[k]}: {reference_values[f'f1_class_{k}']:.6f}\n")
+        out.write("\nDiagnostic scene-level and pixel-pooled metrics:\n")
         out.write(f"Scene-level mean weighted F1: {weighted_mean:.6f}\n")
         out.write(f"Scene-level weighted F1 standard deviation: {weighted_sd:.6f}\n")
         out.write(f"Scene-level mean macro F1: {macro_mean:.6f}\n")
