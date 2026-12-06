@@ -36,6 +36,7 @@ def train(args):
         "cpu" if settings.mode == "dev" and args.device == "auto" else args.device
     )
     set_seed(settings.seed)
+    torch.use_deterministic_algorithms(False)
     dev = settings.mode == "dev"
     if dev:
         print(
@@ -124,18 +125,16 @@ def train(args):
             default_root_dir=str(output),
             callbacks=[checkpoint, stopper],
             logger=CSVLogger(str(output), name="training"),
-            deterministic=True,
+            deterministic=False,
             reload_dataloaders_every_n_epochs=cfg.getint(
                 "train", "reload_every_n_epochs"
             ),
             enable_progress_bar=True,
         )
         trainer.fit(model, datamodule=dm)
-        if checkpoint.best_model_path:
-            saved = torch.load(
-                checkpoint.best_model_path, map_location="cpu", weights_only=False
-            )
-            model.load_state_dict(saved["state_dict"])
+        # if checkpoint.best_model_path:
+        #     saved = torch.load(checkpoint.best_model_path, map_location="cpu")
+        #     model.load_state_dict(saved["state_dict"])
         torch.save(
             {
                 "state_dict": model.cpu().state_dict(),
