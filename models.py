@@ -83,6 +83,9 @@ class DeepLabLikeMultiStreamDict(pl.LightningModule):
             if experiment == "gated"
             else nn.Identity()
         )
+        if experiment == "late":
+            self.classifier_single = DeepLabHead(256, num_classes)
+
         head_channels = 512 if experiment == "late" else 256
         self.classifier = DeepLabHead(head_channels, num_classes)
         # Use fixed-size pooling for variable-resolution inference.
