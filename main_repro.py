@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 
 from runtime import (
     Settings,
@@ -10,7 +11,6 @@ from runtime import (
     load_config,
     rebase_csv_paths,
     route_late_inputs,
-    set_seed,
 )
 
 
@@ -35,8 +35,15 @@ def train(args):
     device = device_name(
         "cpu" if settings.mode == "dev" and args.device == "auto" else args.device
     )
-    set_seed(settings.seed)
-    torch.use_deterministic_algorithms(False)
+    # Match the baseline: seed once with Lightning only, leaving cuDNN/TF32 at
+    # PyTorch defaults (set_seed() would force deterministic cuDNN and disable TF32).
+    pl.seed_everything(settings.seed, workers=True)
+    # The baseline trains with strategy="ddp" on one GPU. In Lightning 1.6 this
+    # (a) wraps the train loader in a shuffled DistributedSampler(seed=PL_GLOBAL_SEED)
+    # even though the loader says shuffle=False, and (b) re-seeds the global RNG at
+    # the start of fit(). Windows needs the gloo backend for DDP.
+    if os.name == "nt":
+        os.environ["PL_TORCH_DISTRIBUTED_BACKEND"] = "gloo"
     dev = settings.mode == "dev"
     if dev:
         print(
@@ -118,6 +125,7 @@ def train(args):
         trainer = pl.Trainer(
             accelerator="gpu" if device == "cuda" else device,
             devices=1,
+            strategy="ddp",
             max_epochs=max_epochs,
             min_epochs=1 if dev else cfg.getint("train", "min_epochs"),
             gradient_clip_val=1.0,
