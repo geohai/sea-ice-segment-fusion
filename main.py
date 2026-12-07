@@ -12,8 +12,10 @@ main_single.py / main_dual_early.py / main_dual_mid.py) under PyTorch Lightning 
   model.load_from_checkpoint(...) on an instance, which returns a new model and
   leaves the trained one unchanged, so they tested the last epoch.
   best_weights.ckpt is still written alongside.
-- After each fold the original scripts plotted example predictions, which advances
-  the global RNG before the next fold's model is initialized; see
+- After each fold the original scripts (1) built that discarded checkpoint model,
+  whose weight initialization consumes the global RNG, and (2) plotted example
+  predictions. Both advance the RNG before the next fold's model is initialized, so
+  main.py repeats them: a throwaway make_model() call, then
   advance_rng_like_original_plots().
 """
 
@@ -140,18 +142,21 @@ def train(args):
             print(
                 f"Training class counts: {counts.tolist()} | CE weights: {weights.tolist()}"
             )
-        model = DeepLabLikeMultiStreamDict(
-            experiment=settings.model_experiment,
-            num_classes=cfg.getint("model", "num_classes"),
-            pretrained=cfg.getboolean("model", "pretrained") and not dev,
-            class_weights=weights,
-            lr=cfg.getfloat("train", "lr"),
-            reduce_lr_patience=cfg.getint("train", "reduce_lr_patience"),
-            ignore_index=cfg.getint("train", "ignore_index"),
-            gated_switch_epoch=cfg.getint("model", "gated_switch_epoch", fallback=15),
-            gated_target_band=settings.gated_target_band,
-            ablation=settings.ablation,
-        )
+        def make_model():
+            return DeepLabLikeMultiStreamDict(
+                experiment=settings.model_experiment,
+                num_classes=cfg.getint("model", "num_classes"),
+                pretrained=cfg.getboolean("model", "pretrained") and not dev,
+                class_weights=weights,
+                lr=cfg.getfloat("train", "lr"),
+                reduce_lr_patience=cfg.getint("train", "reduce_lr_patience"),
+                ignore_index=cfg.getint("train", "ignore_index"),
+                gated_switch_epoch=cfg.getint("model", "gated_switch_epoch", fallback=15),
+                gated_target_band=settings.gated_target_band,
+                ablation=settings.ablation,
+            )
+
+        model = make_model()
         checkpoint = ModelCheckpoint(
             dirpath=output,
             filename="best_weights",
@@ -238,6 +243,9 @@ def train(args):
         with (output / "train.cfg").open("w") as f:
             cfg.write(f)
         print(f"Saved {output / 'model.pth'}")
+        # The original's model.load_from_checkpoint(...) (a classmethod) built and
+        # discarded a fresh model, consuming one model initialization of RNG.
+        make_model()
         advance_rng_like_original_plots(dm, settings.model_experiment == "late")
 
 
