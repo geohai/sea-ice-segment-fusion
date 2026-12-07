@@ -1,7 +1,26 @@
-"""Single entry point for SA single-band, early, late and gated experiments."""
+"""Single entry point for SA single-band, early, late and gated experiments.
+
+Training reproduces the original x-sea-ice-segment-fusion scripts (commit adcd6c1,
+main_single.py / main_dual_early.py / main_dual_mid.py) under PyTorch Lightning 1.6.4:
+
+- Seeding: one pl.seed_everything(seed, workers=True) before all folds; cuDNN and
+  TF32 stay at PyTorch defaults.
+- strategy="ddp" on one GPU. In Lightning 1.6 this wraps the training loader in a
+  shuffled DistributedSampler(seed=seed) that is reshuffled every epoch (the loader
+  itself says shuffle=False), and re-seeds the global RNG at the start of each fit().
+- model.pth holds the last-epoch weights. The original scripts called
+  model.load_from_checkpoint(...) on an instance, which returns a new model and
+  leaves the trained one unchanged, so they tested the last epoch.
+  best_weights.ckpt is still written alongside.
+- After each fold the original scripts plotted example predictions, which advances
+  the global RNG before the next fold's model is initialized; see
+  advance_rng_like_original_plots().
+"""
 
 import argparse
 import json
+import math
+import os
 
 from runtime import (
     Settings,
@@ -10,8 +29,38 @@ from runtime import (
     load_config,
     rebase_csv_paths,
     route_late_inputs,
-    set_seed,
 )
+
+
+def advance_rng_like_original_plots(dm, late_model):
+    """Consume the global torch RNG exactly as the original post-training plots did.
+
+    After fit(), the original scripts iterated a fresh train loader for up to 32
+    batches and a fresh val loader until 32 images were plotted. Creating each
+    DataLoader iterator draws one base seed from the global RNG, and the original
+    late-fusion model's forward() (called without input_type) drew torch.rand(1)
+    per batch. The next fold's model weights are initialized from the RNG state
+    left behind, so this keeps folds 2-5 on the original random stream.
+    """
+    import torch
+    from torch.utils.data import DataLoader
+
+    batch_size = dm.batch_size
+    n_train_batches = math.ceil(len(dm.train_ds) / batch_size)
+    train_forwards = min(32, n_train_batches)
+    val_forwards, plotted = 0, 0
+    remaining = len(dm.val_ds)
+    while remaining > 0 and plotted < 32:
+        batch = min(batch_size, remaining)
+        val_forwards += 1
+        plotted += batch
+        remaining -= batch
+
+    for forwards in (train_forwards, val_forwards):
+        iter(DataLoader([0]))  # one base-seed draw, as for any loader iterator
+        if late_model:
+            for _ in range(forwards):
+                torch.rand(1)
 
 
 def train(args):
@@ -35,7 +84,9 @@ def train(args):
     device = device_name(
         "cpu" if settings.mode == "dev" and args.device == "auto" else args.device
     )
-    set_seed(settings.seed)
+    pl.seed_everything(settings.seed, workers=True)
+    if device == "cuda" and os.name == "nt":
+        os.environ["PL_TORCH_DISTRIBUTED_BACKEND"] = "gloo"  # DDP backend on Windows
     dev = settings.mode == "dev"
     if dev:
         print(
@@ -117,6 +168,9 @@ def train(args):
         trainer = pl.Trainer(
             accelerator="gpu" if device == "cuda" else device,
             devices=1,
+            # Single-GPU DDP reproduces the original shuffling and re-seeding (see
+            # module docstring). CPU/MPS dev runs keep the default strategy.
+            strategy="ddp" if device == "cuda" else None,
             max_epochs=max_epochs,
             min_epochs=1 if dev else cfg.getint("train", "min_epochs"),
             gradient_clip_val=1.0,
@@ -124,18 +178,14 @@ def train(args):
             default_root_dir=str(output),
             callbacks=[checkpoint, stopper],
             logger=CSVLogger(str(output), name="training"),
-            deterministic=True,
+            deterministic=False,
             reload_dataloaders_every_n_epochs=cfg.getint(
                 "train", "reload_every_n_epochs"
             ),
             enable_progress_bar=True,
         )
         trainer.fit(model, datamodule=dm)
-        if checkpoint.best_model_path:
-            saved = torch.load(
-                checkpoint.best_model_path, map_location="cpu", weights_only=False
-            )
-            model.load_state_dict(saved["state_dict"])
+        # Keep the last-epoch weights, as the original scripts effectively did.
         torch.save(
             {
                 "state_dict": model.cpu().state_dict(),
@@ -165,6 +215,9 @@ def train(args):
             "class_weights": weights.tolist() if weights is not None else None,
             "csv": str(settings.csv(fold)),
             "epochs": max_epochs,
+            "epochs_trained": trainer.current_epoch,
+            "saved_weights": "last_epoch",
+            "strategy": "ddp" if device == "cuda" else "default",
             "batch_size": batch_size,
             "crop_len": crop_len,
             "samples_per_input": samples,
@@ -185,6 +238,7 @@ def train(args):
         with (output / "train.cfg").open("w") as f:
             cfg.write(f)
         print(f"Saved {output / 'model.pth'}")
+        advance_rng_like_original_plots(dm, settings.model_experiment == "late")
 
 
 def main():

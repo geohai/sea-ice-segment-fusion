@@ -276,7 +276,7 @@ def test_model_forward_and_checkpoint(experiment, tmp_path):
                 assert model(images, band=band).shape == logits.shape
     torch.save(model.state_dict(), tmp_path / "weights.pth")
     loaded = DeepLabLikeMultiStreamDict(experiment=experiment, pretrained=False)
-    loaded.load_state_dict(torch.load(tmp_path / "weights.pth", weights_only=True))
+    loaded.load_state_dict(torch.load(tmp_path / "weights.pth"))
 
 
 def test_scene_weighted_f1_matches_sklearn():

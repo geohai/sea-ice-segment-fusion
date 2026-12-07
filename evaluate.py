@@ -408,6 +408,8 @@ def evaluate(args):
         "cpu" if settings.mode == "dev" and args.device == "auto" else args.device
     )
     set_seed(settings.seed)
+    # As in the verified evaluate_repro.py: allow nondeterministic kernels at inference.
+    torch.use_deterministic_algorithms(False)
     n_classes = cfg.getint("model", "num_classes")
     pooled_cm = np.zeros((n_classes, n_classes), dtype=np.int64)
     evaluated_scenes = 0
@@ -433,7 +435,7 @@ def evaluate(args):
             raise FileNotFoundError(
                 f"Missing trained model: {saved_path}; run main.py first"
             )
-        weights = torch.load(saved_path, map_location="cpu", weights_only=False)
+        weights = torch.load(saved_path, map_location="cpu")  # torch 1.12: no weights_only
         if weights.get("experiment") != settings.experiment:
             raise ValueError(f"Checkpoint experiment mismatch: {saved_path}")
         if settings.model_experiment == "late":

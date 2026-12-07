@@ -192,6 +192,15 @@ artifacts are stored in separate folders to prevent checkpoint collisions.
 Per-fold training outputs are stored under
 `OUTPUT_ROOT/SA/<configured-run-directory>/<dev|full>/seed_<seed>/`, including
 `model.pth`, a Lightning checkpoint, `run.json`, `train.cfg`, and training logs.
+`model.pth` holds the last-epoch weights; `best_weights.ckpt` holds the
+lowest-validation-loss epoch.
+
+Training reproduces the original x-sea-ice-segment-fusion scripts (commit
+`adcd6c1`) in the `rs-fusion` environment (`env.yml`, PyTorch 1.12, Lightning
+1.6.4): single-GPU `strategy="ddp"`, which shuffles the training patches each
+epoch and re-seeds at the start of each fold's training; last-epoch weights; and
+the original normalization statistics. See the `main.py` docstring for details.
+
 Evaluation writes class rasters, probability rasters (if enabled), correctness
 rasters, per-scene metrics, and confusion matrices alongside the checkpoint.
 
