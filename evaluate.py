@@ -98,11 +98,6 @@ def format_from_cm(cm, class_names=None):
     return "\n".join(lines) + "\n"
 
 
-def weighted_f1_from_cm(cm):
-    """Compute the support-weighted F1 score for one confusion matrix."""
-    return f1_metrics_from_cm(cm)["weighted_f1"]
-
-
 def summarize_f1(values):
     """Return n, mean, sample SD for finite scores; no invented zeros for absent classes."""
     valid = np.asarray(values, dtype=float)
@@ -416,8 +411,6 @@ def evaluate(args):
         "cpu" if settings.mode == "dev" and args.device == "auto" else args.device
     )
     set_seed(settings.seed)
-    # Inference only: some full-scene kernels have no deterministic implementation.
-    torch.use_deterministic_algorithms(False)
     n_classes = cfg.getint("model", "num_classes")
     pooled_cm = np.zeros((n_classes, n_classes), dtype=np.int64)
     evaluated_scenes = 0
@@ -557,7 +550,6 @@ def evaluate(args):
             cfg.write(f)
 
     if evaluated_scenes:
-        cm = pooled_cm
         average_dir = (
             settings.data_root
             / "SA"
@@ -574,8 +566,8 @@ def evaluate(args):
             average_dir = average_dir / "class_weighted"
         average_dir = average_dir / f"evaluation_{band}"
         average_dir.mkdir(parents=True, exist_ok=True)
-        write_f1_statistics(scene_results, cm, average_dir, class_names)
-        save_confusion(cm, average_dir / "confusion_matrix_average.pdf", class_names)
+        write_f1_statistics(scene_results, pooled_cm, average_dir, class_names)
+        save_confusion(pooled_cm, average_dir / "confusion_matrix_average.pdf", class_names)
         print(f"Averaged metrics: {average_dir / 'metrics_average.txt'}")
     else:
         print("No valid labeled pixels found: metrics could not be calculated.")

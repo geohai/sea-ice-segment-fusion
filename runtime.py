@@ -3,11 +3,8 @@
 import configparser
 import os
 import platform
-import random
 import re
 from pathlib import Path
-
-import numpy as np
 
 FOLDS = ("jan", "feb", "mar", "nov", "dec")
 EXPERIMENT_INPUT_BANDS = {
@@ -24,23 +21,16 @@ REPO_ROOT = Path(__file__).resolve().parent
 
 
 def set_seed(seed: int) -> None:
-    """Seed Python, NumPy, PyTorch/Lightning, and request deterministic kernels."""
+    """Seed Python, NumPy and PyTorch, and pick deterministic cuDNN kernels without TF32."""
     import pytorch_lightning as pl
     import torch
 
-    os.environ["PYTHONHASHSEED"] = str(seed)
-    os.environ["CUBLAS_WORKSPACE_CONFIG"] = ":4096:8"
-    random.seed(seed)
-    np.random.seed(seed)
-    torch.manual_seed(seed)
-    torch.cuda.manual_seed_all(seed)
+    pl.seed_everything(seed, workers=True)  # seeds random, numpy and torch (CPU + CUDA)
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
-    torch.use_deterministic_algorithms(True, warn_only=False)
     if torch.cuda.is_available():
         torch.backends.cuda.matmul.allow_tf32 = False
         torch.backends.cudnn.allow_tf32 = False
-    pl.seed_everything(seed, workers=True)
 
 
 def cli(parser):

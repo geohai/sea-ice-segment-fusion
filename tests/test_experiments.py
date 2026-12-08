@@ -1,14 +1,13 @@
 """Configuration, model, metric, and CLI tests."""
 
 import argparse
-import os
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 import torch
-from evaluate import evaluation_sources, format_from_cm, weighted_f1_from_cm
+from evaluate import evaluation_sources, f1_metrics_from_cm, format_from_cm
 from models import DeepLabLikeMultiStreamDict, GatedFusion
 from runtime import (
     REPO_ROOT,
@@ -287,7 +286,7 @@ def test_scene_weighted_f1_matches_sklearn():
     cm = np.zeros((3, 3), dtype=int)
     for t, p in zip(true, pred):
         cm[t, p] += 1
-    assert weighted_f1_from_cm(cm) == pytest.approx(
+    assert f1_metrics_from_cm(cm)["weighted_f1"] == pytest.approx(
         f1_score(true, pred, average="weighted")
     )
 

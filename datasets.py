@@ -1,7 +1,6 @@
 """Geospatial patch sampling and Lightning data loading."""
 
 import numpy as np
-import pandas as pd
 import pytorch_lightning as pl
 import rioxarray
 import torch
