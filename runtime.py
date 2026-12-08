@@ -119,6 +119,28 @@ def route_late_inputs(df, input_bands):
     return routed[["dset", "input-1", "input-2", "label"]]
 
 
+def assert_no_test_leakage(df, test_rasters, fold):
+    """Refuse a fold whose training or validation rows use one of its test scenes.
+
+    Scenes are matched by raster file name, so a test scene is also caught when only
+    a half (NW/SE label) of it is used for training or validation. Each fold must
+    hold out its test scenes completely.
+    """
+    test_names = {Path(str(p).replace("\\", "/")).name.lower() for p in test_rasters}
+    leaks = set()
+    for column in [c for c in df.columns if c.startswith("input")]:
+        for dset, raw in zip(df["dset"], df[column]):
+            if isinstance(raw, str) and raw.strip():
+                name = Path(raw.strip().replace("\\", "/")).name.lower()
+                if name in test_names:
+                    leaks.add(f"{dset}: {name}")
+    if leaks:
+        raise ValueError(
+            f"Fold {fold}: its test scenes appear in the training CSV "
+            f"({'; '.join(sorted(leaks))}). Hold the test scenes out of train and val."
+        )
+
+
 def configured_root(name):
     """An exported relative root is relative to the repository, not the shell CWD."""
     value = os.environ.get(name)

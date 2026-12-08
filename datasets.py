@@ -168,9 +168,14 @@ class GeoDataModule(pl.LightningDataModule):
 
     def train_dataloader(self):
         self.train_ds.prepare_samples()
-        # Patch coordinates are randomized before batches are assembled.
+        # Patches are reshuffled every epoch by a generator seeded from the run seed,
+        # independent of the global RNG (so model initialization does not shift it).
         return DataLoader(
-            self.train_ds, batch_size=self.batch_size, shuffle=False, num_workers=0
+            self.train_ds,
+            batch_size=self.batch_size,
+            shuffle=True,
+            generator=torch.Generator().manual_seed(self.seed),
+            num_workers=0,
         )
 
     def val_dataloader(self):

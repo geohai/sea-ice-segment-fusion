@@ -620,3 +620,56 @@ def test_weighted_loss_differs_from_standard_ce_and_state_dict_roundtrip():
     restored.load_state_dict(weighted.state_dict())
     assert torch.allclose(restored.weight, weighted.weight)
     assert float(restored(logits, target)) == pytest.approx(weighted_value)
+
+
+def _fold_csv(train_inputs, val_inputs):
+    rows = [("train", p, p.replace("t134515", "")) for p in train_inputs]
+    rows += [("val", p, p.replace("t134515", "")) for p in val_inputs]
+    return pd.DataFrame(rows, columns=["dset", "input-1", "input-2"])
+
+
+def test_test_scene_leakage_rejected():
+    from runtime import assert_no_test_leakage
+
+    test = ["D:/data/denoised_resampled/20200215t134515.tif", "D:/data/denoised_resampled/20200215.tif"]
+    clean = _fold_csv(["D:/data/denoised_resampled/20200118t134515.tif"], ["D:/data/denoised_resampled/20200315t134515.tif"])
+    assert_no_test_leakage(clean, test, "feb")
+    # A whole test scene in train, or a half of it in val, is a leak (any root/slashes).
+    for df in (
+        _fold_csv(["E:\\other\\denoised_resampled\\20200215t134515.tif"], []),
+        _fold_csv([], ["D:/data/denoised_resampled/20200215t134515.tif"]),
+    ):
+        with pytest.raises(ValueError, match="test scenes appear"):
+            assert_no_test_leakage(df, test, "feb")
+
+
+def test_training_configs_list_two_test_scenes_per_fold(monkeypatch, tmp_path):
+    monkeypatch.setenv("OUTPUT_ROOT", str(tmp_path / "out"))
+    monkeypatch.setenv("DATASET_ROOT", str(tmp_path / "dataset"))
+    for path in sorted((REPO_ROOT / "configs").glob("SA_*.ini")):
+        args = cli(argparse.ArgumentParser()).parse_args(["-c", path.name])
+        settings = Settings(args, load_config(args))
+        names = [p.name for fold in settings.folds for p in settings.scenes(fold)[0]]
+        assert len(names) == len(set(names)) == 10, path.name
+
+
+def test_training_patches_reshuffled_with_seeded_generator(monkeypatch):
+    import sys
+    import types
+
+    if "rioxarray" not in sys.modules:  # no rasters are opened here
+        monkeypatch.setitem(sys.modules, "rioxarray", types.ModuleType("rioxarray"))
+    from datasets import GeoDataModule
+
+    def order(seed):
+        dm = GeoDataModule(pd.DataFrame(), 1, 1.0, {}, 4, seed, batch_size=1)
+        dm.train_ds = type("DS", (), {"prepare_samples": lambda self: None,
+                                       "__len__": lambda self: 20,
+                                       "__getitem__": lambda self, i: i})()
+        loader = dm.train_dataloader()
+        return [[int(b) for b in loader] for _ in range(2)]
+
+    first, second = order(3)
+    assert first != list(range(20)) and first != second  # shuffled, new order each epoch
+    assert order(3) == [first, second]  # same seed, same orders
+    assert order(4) != [first, second]

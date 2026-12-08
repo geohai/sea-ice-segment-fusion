@@ -192,14 +192,21 @@ artifacts are stored in separate folders to prevent checkpoint collisions.
 Per-fold training outputs are stored under
 `OUTPUT_ROOT/SA/<configured-run-directory>/<dev|full>/seed_<seed>/`, including
 `model.pth`, a Lightning checkpoint, `run.json`, `train.cfg`, and training logs.
-`model.pth` holds the last-epoch weights; `best_weights.ckpt` holds the
-lowest-validation-loss epoch.
+`model.pth` holds the weights of the epoch with the lowest validation loss (the
+same weights as `best_weights.ckpt`); `run.json` records that epoch and its loss.
 
-Training reproduces the original x-sea-ice-segment-fusion scripts (commit
-`adcd6c1`) in the `rs-fusion` environment (`env.yml`, PyTorch 1.12, Lightning
-1.6.4): single-GPU `strategy="ddp"`, which shuffles the training patches each
-epoch and re-seeds at the start of each fold's training; last-epoch weights; and
-the original normalization statistics. See the `main.py` docstring for details.
+Each fold must hold out its two test scenes completely: `main.py` and
+`evaluate.py` stop with an error if a fold's training CSV (train or val rows,
+including NW/SE halves) uses one of its test rasters. Every fold is seeded the
+same way, so a fold's result does not depend on which folds ran before it.
+Training patches are reshuffled every epoch by a seeded generator.
+
+These choices fix two problems in the original x-sea-ice-segment-fusion
+late-fusion runs (`main_dual_mid.py`): its test loop sliced seven test entries per
+fold from a list with two per fold, so the Jan model scored the Jan, Feb, Mar and
+first Nov scenes and the Feb model the rest, mostly on scenes they had trained
+on; and its Feb CSV trained on the Feb test scene 20190805. Those results are not
+held-out estimates and are not reproduced here.
 
 Evaluation writes class rasters, probability rasters (if enabled), correctness
 rasters, per-scene metrics, and confusion matrices alongside the checkpoint.
@@ -230,11 +237,15 @@ patch-local mean before normalization.
 
 ## Determinism
 
-Python, NumPy, PyTorch, and Lightning RNGs are seeded. Deterministic PyTorch
-algorithms and cuDNN settings are enabled, and CUDA TF32 is disabled. One RNG
-stream is maintained across the five-fold run. Exact numerical agreement
-across operating systems, GPU types, or library versions is not guaranteed.
-The manifest records the software environment and selected settings.
+Python, NumPy, PyTorch, and Lightning RNGs are seeded at the start of every
+fold, and the patch sampler and shuffling use their own seeded generators.
+Deterministic cuDNN kernels are selected. GPU training is still not bit-exact:
+bilinear upsampling has no deterministic CUDA backward kernel, so small
+differences grow over epochs and repeated runs of the same seed end at slightly
+different weights. Compare experiments by their mean and spread over seeds.
+Exact agreement across operating systems, GPU types, or library versions is not
+guaranteed either. The manifest records the software environment and selected
+settings.
 
 ## Utilities
 

@@ -6,7 +6,15 @@ import json
 from pathlib import Path
 
 import numpy as np
-from runtime import Settings, cli, device_name, load_config, set_seed
+import pandas as pd
+from runtime import (
+    Settings,
+    assert_no_test_leakage,
+    cli,
+    device_name,
+    load_config,
+    set_seed,
+)
 
 
 def f1_metrics_from_cm(cm):
@@ -408,7 +416,7 @@ def evaluate(args):
         "cpu" if settings.mode == "dev" and args.device == "auto" else args.device
     )
     set_seed(settings.seed)
-    # As in the verified evaluate_repro.py: allow nondeterministic kernels at inference.
+    # Inference only: some full-scene kernels have no deterministic implementation.
     torch.use_deterministic_algorithms(False)
     n_classes = cfg.getint("model", "num_classes")
     pooled_cm = np.zeros((n_classes, n_classes), dtype=np.int64)
@@ -466,6 +474,8 @@ def evaluate(args):
         model.load_state_dict(weights["state_dict"])
         model.eval().to(device)
         alos2, s1, labels = settings.scenes(fold)
+        # Never score a fold on scenes its training CSV used.
+        assert_no_test_leakage(pd.read_csv(settings.csv(fold)), alos2 + s1, fold)
         means, stds = settings.stats(fold)
         verify_training_normalization(output, means, stds)
         for idx in range(scenes_per_fold):
