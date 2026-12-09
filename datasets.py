@@ -148,7 +148,7 @@ class GeoDataModule(pl.LightningDataModule):
     def setup(self, stage=None):
         if stage not in (None, "fit"):
             return
-        for split, attr, increment in [("train", "train_ds", 0), ("val", "val_ds", 1)]:
+        for split, attr in [("train", "train_ds"), ("val", "val_ds")]:
             df = self.df.loc[self.df.dset == split].drop(columns="dset")
             if df.empty:
                 raise ValueError(f"No {split} rows in training CSV")

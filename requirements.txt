@@ -1,11 +1,14 @@
-torch>=2.2
-torchvision>=0.17
-pytorch-lightning>=2.2
-numpy>=1.26
-pandas>=2.1
-rioxarray>=0.15
-rasterio>=1.3
-xarray>=2024.1
-scikit-learn>=1.4
-matplotlib>=3.8
-pytest>=8.0
+# Versions match env.yml (rs-fusion, Python 3.10). Install PyTorch 1.12.0 /
+# torchvision 0.13.0 with the CUDA build for your machine (env.yml uses CUDA 11.6).
+torch==1.12.0
+torchvision==0.13.0
+pytorch-lightning==1.6.4
+numpy==1.23.1
+pandas==1.4.3
+rioxarray==0.11.1
+rasterio==1.3.0
+xarray==0.20.1
+scikit-learn==1.1.1
+matplotlib==3.5.2
+# Tests only; not part of env.yml.
+pytest

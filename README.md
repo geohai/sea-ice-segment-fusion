@@ -9,7 +9,8 @@ point (`evaluate.py`), and one model module (`models.py`).
 
 ```bash
 conda env create -f env.yml
-conda activate sea-ice-segment-fusion
+conda activate rs-fusion
+pip install pytest  # tests only; not in env.yml
 python -m pytest -q tests
 ```
 
